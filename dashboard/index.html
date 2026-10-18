@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>抖音爆款收集看板 · libTV</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:#0f1115; color:#e8eaf0; min-height:100vh; }
+  .wrap { max-width:1200px; margin:0 auto; padding:32px 24px 64px; }
+
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:28px; }
+  h1 { font-size:22px; font-weight:700; letter-spacing:.5px; }
+  h1 .dot { color:#fe2c55; }
+  .sub { color:#7a8091; font-size:13px; margin-top:4px; }
+
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:14px; margin-bottom:26px; }
+  .stat { background:#171a21; border:1px solid #232833; border-radius:12px; padding:16px 18px; }
+  .stat .num { font-size:26px; font-weight:700; }
+  .stat .num.red { color:#fe2c55; }
+  .stat .lbl { color:#7a8091; font-size:12px; margin-top:4px; }
+
+  .toolbar { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px; }
+  .toolbar input, .toolbar select {
+    background:#171a21; border:1px solid #2a303c; color:#e8eaf0; border-radius:8px;
+    padding:9px 13px; font-size:13px; outline:none;
+  }
+  .toolbar input { flex:1; min-width:220px; }
+  .toolbar input:focus, .toolbar select:focus { border-color:#fe2c55; }
+  .toolbar button {
+    background:#fe2c55; border:none; color:#fff; border-radius:8px; padding:9px 18px;
+    font-size:13px; font-weight:600; cursor:pointer;
+  }
+  .toolbar button:hover { background:#e6284d; }
+  .toolbar a.btn {
+    background:#171a21; border:1px solid #2a303c; color:#aeb6c5; border-radius:8px;
+    padding:9px 16px; font-size:13px; text-decoration:none; display:inline-block;
+  }
+
+  table { width:100%; border-collapse:collapse; background:#171a21; border:1px solid #232833; border-radius:12px; overflow:hidden; }
+  thead th { background:#1c2029; color:#7a8091; font-size:12px; font-weight:600; text-align:left; padding:11px 14px; white-space:nowrap; }
+  tbody td { padding:12px 14px; border-top:1px solid #20242e; font-size:13px; vertical-align:top; }
+  tbody tr:hover { background:#1c2029; }
+  .rank { color:#7a8091; font-variant-numeric:tabular-nums; width:44px; }
+  .rank.top { color:#fe2c55; font-weight:700; }
+  .title { max-width:460px; line-height:1.5; }
+  .like { font-weight:700; color:#ff9f0a; white-space:nowrap; }
+  .dur { color:#7a8091; font-variant-numeric:tabular-nums; }
+  .kw { background:#232833; color:#aeb6c5; padding:2px 8px; border-radius:10px; font-size:11px; }
+  .time { color:#5b6272; font-size:12px; white-space:nowrap; }
+  td a { color:#4da3ff; text-decoration:none; font-size:12px; white-space:nowrap; }
+  td a:hover { text-decoration:underline; }
+  .empty { text-align:center; color:#5b6272; padding:48px 0; }
+  .dl-btn { background:#171a21; border:1px solid #2a303c; color:#aeb6c5; border-radius:6px;
+    padding:4px 10px; font-size:12px; cursor:pointer; white-space:nowrap; }
+  .dl-btn:hover:not(:disabled) { border-color:#fe2c55; color:#fff; }
+  .dl-btn:disabled { opacity:.5; cursor:default; }
+  .dl-btn.done { border-color:#30d158; color:#30d158; }
+  .dl-btn.err { border-color:#ff453a; color:#ff453a; }
+  .dl-note { color:#5b6272; font-size:11px; display:block; margin-top:3px; }
+  #updated { color:#5b6272; font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>抖音爆款收集<span class="dot">·</span>看板</h1>
+      <div class="sub">关键词监控 · 定时采集 · 数据持续累积中</div>
+    </div>
+    <div id="updated"></div>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><div class="num red" id="sTotal">-</div><div class="lbl">累计收录</div></div>
+    <div class="stat"><div class="num" id="sToday">-</div><div class="lbl">今日新增</div></div>
+    <div class="stat"><div class="num" id="sMaxLike">-</div><div class="lbl">最高点赞</div></div>
+    <div class="stat"><div class="num" id="sAvgLike">-</div><div class="lbl">平均点赞</div></div>
+    <div class="stat"><div class="num" id="sKeywords">-</div><div class="lbl">监控关键词</div></div>
+  </div>
+
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="搜索标题…">
+    <select id="kw"><option value="">全部关键词</option></select>
+    <select id="sort">
+      <option value="like">按点赞排序</option>
+      <option value="velo">按增速排序 🔥</option>
+      <option value="time">按采集时间</option>
+    </select>
+    <button onclick="load()">刷新数据</button>
+    <a class="btn" href="#" id="csvLink">导出 CSV</a>
+  </div>
+
+  <table>
+    <thead><tr>
+      <th class="rank">#</th><th>标题</th><th>点赞</th><th>增速</th><th>时长</th><th>发布</th><th>关键词</th><th>采集时间</th><th>链接</th><th>下载</th>
+    </tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+
+<script>
+let rows = [];
+const fmt = n => n == null ? '-' : (n >= 10000 ? (n/10000).toFixed(1) + '万' : n.toLocaleString());
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function load() {
+  rows = await (await fetch('/api/videos')).json();
+  const t = new Date();
+  document.getElementById('updated').textContent = '更新于 ' + t.toLocaleTimeString('zh-CN');
+
+  // 统计
+  const today = rows.filter(r => r.collectedAt && r.collectedAt.startsWith(t.toISOString().slice(0,10))).length;
+  const likes = rows.map(r => r.like ?? 0);
+  document.getElementById('sTotal').textContent = rows.length;
+  document.getElementById('sToday').textContent = today;
+  document.getElementById('sMaxLike').textContent = fmt(Math.max(0, ...likes));
+  document.getElementById('sAvgLike').textContent = fmt(likes.length ? Math.round(likes.reduce((a,b)=>a+b,0)/likes.length) : 0);
+  const kws = [...new Set(rows.map(r => r.keyword).filter(Boolean))];
+
+  // 关键词下拉
+  const sel = document.getElementById('kw'), cur = sel.value;
+  sel.innerHTML = '<option value="">全部关键词</option>' + kws.map(k => `<option ${k===cur?'selected':''}>${esc(k)}</option>`).join('');
+  document.getElementById('csvLink').href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(document.getElementById('csvLink').dataset.csv || '');
+
+  render();
+}
+
+function render() {
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const kw = document.getElementById('kw').value;
+  const sort = document.getElementById('sort').value;
+
+  let list = rows.filter(r =>
+    (!q || (r.title||'').toLowerCase().includes(q)) && (!kw || r.keyword === kw));
+  if (sort === 'time') list.sort((a,b) => (b.collectedAt||'').localeCompare(a.collectedAt||''));
+  else if (sort === 'velo') list.sort((a,b) => velocity(b) - velocity(a));
+  else list.sort((a,b) => (b.like ?? 0) - (a.like ?? 0));
+
+  document.getElementById('tbody').innerHTML = list.length ? list.map((r,i) => `
+    <tr>
+      <td class="rank ${i<3?'top':''}">${i+1}</td>
+      <td class="title">${esc(r.title)}</td>
+      <td class="like">${fmt(r.like)}</td>
+      <td class="dur">${velocity(r) ? velocity(r)+'/天' : '-'}</td>
+      <td class="dur">${esc(r.duration||'-')}</td>
+      <td class="time">${esc(r.publishedAt||'-')}</td>
+      <td><span class="kw">${esc(r.keyword||'')}</span></td>
+      <td class="time">${(r.collectedAt||'').replace('T',' ').slice(0,16)}</td>
+      <td><a href="${esc(r.url)}" target="_blank">打开 ↗</a></td>
+      <td>${dlCell(r)}</td>
+    </tr>`).join('') : '<tr><td colspan="8" class="empty">暂无匹配数据，先跑一次 ./run-daily.sh 采集</td></tr>';
+}
+
+function velocity(r) {
+  if (!r.like || !r.publishedAt) return 0;
+  const days = Math.max((Date.now() - new Date(r.publishedAt)) / 864e5, 0.5);
+  return Math.round(r.like / days);
+}
+
+function dlCell(r) {
+  const has = r.dl && r.dl.status === 'done';
+  const id = r.id;
+  if (has) return `<a href="/files/${esc(r.dl.file)}" target="_blank" class="dl-btn done" style="text-decoration:none;display:inline-block">✓ 已下载</a>`;
+  const st = r.dl && r.dl.status;
+  if (st === 'downloading') return `<button class="dl-btn" disabled>⏳ 下载中…</button>`;
+  if (st === 'error') return `<button class="dl-btn err" onclick="startDl('${id}')">↻ 重试</button><span class="dl-note">${esc((r.dl.error||'').substring(0,40))}</span>`;
+  return `<button class="dl-btn" onclick="startDl('${id}')">⬇ 下载</button>`;
+}
+
+async function startDl(id) {
+  // 立即切换按钮状态，不等服务端
+  const r = rows.find(x => x.id === id);
+  if (r) { r.dl = { status: 'downloading' }; render(); }
+  try { await fetch('/api/download?id=' + id, { method: 'POST' }); } catch (e) {
+    if (r) { r.dl = { status: 'error', error: '网络错误' }; render(); return; }
+  }
+  pollDl(id);
+}
+
+async function pollDl(id) {
+  for (;;) {
+    const j = await (await fetch('/api/download?id=' + id)).json();
+    if (j.status !== 'downloading') { load(); return; }
+    await new Promise(r2 => setTimeout(r2, 2000));
+  }
+}
+
+document.getElementById('q').addEventListener('input', render);
+document.getElementById('kw').addEventListener('change', render);
+document.getElementById('sort').addEventListener('change', render);
+
+load();
+setInterval(load, 60000); // 每分钟自动刷新
+</script>
+</body>
+</html>

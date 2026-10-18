@@ -1,0 +1,6 @@
+chrome-user-data/
+downloads/
+node_modules/
+data/collect.log
+data/launchd.err
+*.log

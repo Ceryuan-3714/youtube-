@@ -1,0 +1,142 @@
+// 抖音爆款看板服务 — 读取 data/videos.jsonl 实时展示 + 视频下载
+// 用法: node dashboard/server.cjs  → http://127.0.0.1:4366
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const DATA = path.join(ROOT, 'data', 'videos.jsonl');
+const DOWNLOADS = path.join(ROOT, 'downloads');
+const PORT = 4366;
+fs.mkdirSync(DOWNLOADS, { recursive: true });
+
+// ---------- 下载任务管理 ----------
+// jobs: id -> { status: downloading|done|error, file, size, error }
+const jobs = new Map();
+
+function loadData() {
+  if (!fs.existsSync(DATA)) return [];
+  return fs.readFileSync(DATA, 'utf-8').split('\n').filter(Boolean)
+    .map(l => { try { return JSON.parse(l); } catch { return null; } })
+    .filter(Boolean)
+    .sort((a, b) => (b.like ?? 0) - (a.like ?? 0));
+}
+
+async function downloadVideo(id) {
+  const job = jobs.get(id);
+  let browser = null;
+  try {
+    // 1. CDP 打开视频页，监听网络响应拦截真实 CDN 视频地址（video.src 是 blob 取不到）
+    const { chromium } = await import('playwright');
+    browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
+    const ctx = browser.contexts()[0];
+    const page = ctx.pages().find(p => !p.url().includes('/search/')) || await ctx.newPage();
+
+    const media = [];
+    const handler = resp => {
+      try {
+        const ct = resp.headers()['content-type'] || '';
+        if (ct.includes('video/mp4') && resp.url().includes('douyinvod.com')) {
+          const u = resp.url();
+          if (!media.includes(u)) media.push(u);
+        }
+      } catch {}
+    };
+    page.on('response', handler);
+    await page.goto('https://www.douyin.com/video/' + id, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForTimeout(9000);
+    page.off('response', handler);
+    await browser.close(); browser = null; // 断开 CDP，浏览器保持运行
+
+    if (!media.length) throw new Error('未拦截到视频流（可能需要登录/验证码）');
+
+    // 2. 签名 CDN 地址依次尝试，保留能拉到完整文件的
+    let buf = null;
+    let lastErr = '无可用地址';
+    for (const u of [...new Set(media)]) {
+      try {
+        const resp = await fetch(u, { headers: { 'Referer': 'https://www.douyin.com/' } });
+        if (!resp.ok) { lastErr = 'HTTP ' + resp.status; continue; }
+        const b = Buffer.from(await resp.arrayBuffer());
+        if (b.length > 100000) { buf = b; break; }
+        lastErr = '文件过小(' + b.length + 'B)';
+      } catch (e) { lastErr = String(e.message || e); }
+    }
+    if (!buf) throw new Error(lastErr);
+    fs.writeFileSync(path.join(DOWNLOADS, `${id}.mp4`), buf);
+    job.status = 'done';
+    job.file = `${id}.mp4`;
+    job.size = buf.length;
+    console.log(`[download] ${id} 完成 ${(buf.length / 1048576).toFixed(1)}MB`);
+  } catch (e) {
+    job.status = 'error';
+    job.error = String(e.message || e).substring(0, 200);
+    console.error(`[download] ${id} 失败:`, job.error);
+    if (browser) { try { await browser.close(); } catch {} }
+  }
+}
+
+// ---------- HTTP ----------
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+
+  if (url.pathname === '/api/videos') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(loadData().map(r => ({ ...r, dl: jobs.get(r.id) || null }))));
+    return;
+  }
+
+  // POST /api/download?id=xxx → 启动下载任务
+  if (url.pathname === '/api/download' && req.method === 'POST') {
+    const id = url.searchParams.get('id');
+    if (!id || !/^\d{15,20}$/.test(id)) { res.writeHead(400); res.end('bad id'); return; }
+    const file = path.join(DOWNLOADS, `${id}.mp4`);
+    if (fs.existsSync(file)) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'done', file: `${id}.mp4` }));
+      return;
+    }
+    if (!jobs.has(id) || jobs.get(id).status === 'error') {
+      jobs.set(id, { status: 'downloading' });
+      downloadVideo(id); // 异步执行，前端轮询状态
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(jobs.get(id)));
+    return;
+  }
+
+  // GET /api/download?id=xxx → 查询任务状态
+  if (url.pathname === '/api/download' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(jobs.get(url.searchParams.get('id')) || { status: 'none' }));
+    return;
+  }
+
+  // 已下载文件
+  if (url.pathname.startsWith('/files/')) {
+    const name = path.basename(url.pathname); // 防目录穿越
+    const file = path.join(DOWNLOADS, name);
+    if (fs.existsSync(file)) {
+      res.writeHead(200, {
+        'Content-Type': 'video/mp4',
+        'Content-Disposition': `attachment; filename="${name}"`,
+      });
+      fs.createReadStream(file).pipe(res);
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+    return;
+  }
+
+  if (url.pathname === '/' || url.pathname === '/index.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
+    return;
+  }
+
+  res.writeHead(404); res.end('not found');
+});
+
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`✅ 看板已启动: http://127.0.0.1:${PORT}`);
+});

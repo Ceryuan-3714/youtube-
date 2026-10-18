@@ -1,0 +1,13 @@
+{
+  "topN": 10,
+  "keywords": [
+    { "term": "AI视频生成", "publish_time": 1, "order": 1 },
+    { "term": "AI影视创作", "publish_time": 1, "order": 1 },
+    { "term": "AI短片", "publish_time": 7, "order": 0 },
+    { "term": "AI漫剧", "publish_time": 7, "order": 0 },
+    { "term": "即梦AI", "publish_time": 7, "order": 0 },
+    { "term": "可灵AI", "publish_time": 7, "order": 0 },
+    { "term": "LibTV", "publish_time": 7, "order": 0 },
+    { "term": "Marvis", "publish_time": 182, "order": 0 }
+  ]
+}

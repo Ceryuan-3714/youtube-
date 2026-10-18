@@ -1,0 +1,140 @@
+// 抖音爆款收集器（libTV）
+// 原理：常驻 Chromium(CDP 9222) → 搜索页渲染 → 解析卡片文本(时长/点赞/描述)
+//       → 逐卡点击取 modal_id → 去重写入 data/videos.jsonl
+import { chromium } from 'playwright';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const DATA = path.join(DIR, 'data');
+fs.mkdirSync(DATA, { recursive: true });
+
+const config = JSON.parse(fs.readFileSync(path.join(DIR, 'config.json'), 'utf-8'));
+// 关键词支持字符串或对象 { term, publish_time(1/7/182), order(0综合/1最新) }
+const keywords = process.argv[2] ? [process.argv[2]] : config.keywords;
+const kwList = keywords.map(k => (typeof k === 'string' ? { term: k } : k));
+const TOP_N = config.topN ?? 20;
+
+const jsonlPath = path.join(DATA, 'videos.jsonl');
+const seen = new Map(); // id -> record（本次会话内）
+const knownIds = new Set(); // 历史已采集
+if (fs.existsSync(jsonlPath)) {
+  for (const line of fs.readFileSync(jsonlPath, 'utf-8').split('\n')) {
+    if (!line.trim()) continue;
+    try { knownIds.add(JSON.parse(line).id); } catch {}
+  }
+}
+
+function parseCount(s) {
+  if (!s) return null;
+  const m = s.match(/([\d.]+)\s*万/);
+  if (m) return Math.round(parseFloat(m[1]) * 10000);
+  const n = s.replace(/[^\d]/g, '');
+  return n ? parseInt(n, 10) : null;
+}
+
+const browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 120000 });
+const ctx = browser.contexts()[0];
+const page = ctx.pages()[0] || await ctx.newPage();
+
+async function loadSearch(kw) {
+  const params = new URLSearchParams({ type: 'general' });
+  if (kw.publish_time) params.set('publish_time', String(kw.publish_time));
+  if (kw.order != null) params.set('order', String(kw.order));
+  await page.goto('https://www.douyin.com/search/' + encodeURIComponent(kw.term) + '?' + params,
+    { waitUntil: 'domcontentloaded', timeout: 30000 });
+  // 轮询等待结果渲染（虚拟列表水合）
+  for (let i = 0; i < 12; i++) {
+    await page.waitForTimeout(2500);
+    const len = await page.evaluate(() => document.body.innerText.length);
+    if (len > 800) return true;
+  }
+  return false;
+}
+
+// 从卡片文本解析发布时间（"3天前"/"12小时前"/"昨天"/"9月5日"）
+function parsePublishDate(text) {
+  const now = Date.now();
+  const d = text.match(/(\d+)\s*天前/);
+  if (d) return new Date(now - (+d[1]) * 864e5).toISOString().slice(0, 10);
+  const h = text.match(/(\d+)\s*小时前/);
+  if (h) return new Date(now - (+h[1]) * 36e5).toISOString().slice(0, 10);
+  if (/刚刚/.test(text)) return new Date(now).toISOString().slice(0, 10);
+  if (/昨天/.test(text)) return new Date(now - 864e5).toISOString().slice(0, 10);
+  const md = text.match(/(\d{1,2})月(\d{1,2})日/);
+  if (md) {
+    const t = new Date(now);
+    t.setMonth(+md[1] - 1, +md[2]);
+    if (t > now) t.setFullYear(t.getFullYear() - 1);
+    return t.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
+let collected = 0;
+
+for (const kw of kwList) {
+  console.log('▶ 搜索:', kw.term, kw.publish_time ? `(发布:${kw.publish_time}天内)` : '', kw.order == 1 ? '(最新发布)' : '');
+  if (!(await loadSearch(kw))) { console.log('  ⚠️ 结果未渲染，跳过'); continue; }
+  for (let i = 0; i < TOP_N; i++) {
+    // 卡片去重 + 打标记（页面内完成）
+    const cardTexts = await page.evaluate(() => {
+      const all = Array.from(document.querySelectorAll('div')).filter(e => {
+        const t = e.innerText || '';
+        return /^0?\d{1,2}:\d{2}\n[\d.]+万?\n/.test(t) && t.length > 30 && t.length < 1500;
+      });
+      const map = {};
+      for (const e of all) {
+        const key = e.innerText.split('\n').slice(2).join(' ').substring(0, 40);
+        if (!map[key] || map[key].innerText.length > e.innerText.length) map[key] = e;
+      }
+      const list = Object.values(map);
+      list.forEach((e, idx) => e.setAttribute('data-collector-idx', String(idx)));
+      return list.map(e => e.innerText);
+    });
+
+    if (i >= cardTexts.length) break; // 没有更多卡片
+
+    const lines = cardTexts[i].split('\n').map(s => s.trim()).filter(Boolean);
+    const duration = lines[0] || '';
+    const like = parseCount(lines[1] || '');
+    const title = lines.slice(2).join(' ').split('#')[0].trim().substring(0, 120) || lines.slice(2).join(' ').substring(0, 120);
+    const publishedAt = parsePublishDate(cardTexts[i]);
+
+    // 点击该卡片取 modal_id
+    try {
+      await page.click(`[data-collector-idx="${i}"]`, { force: true, timeout: 5000 });
+      await page.waitForTimeout(3000);
+    } catch { continue; }
+
+    const m = page.url().match(/modal_id=(\d+)/);
+    if (!m) continue;
+    const id = m[1];
+    if (seen.has(id)) continue;
+
+    const rec = {
+      id,
+      keyword: kw.term,
+      title,
+      duration,
+      like,
+      publishedAt,
+      url: 'https://www.douyin.com/video/' + id,
+      collectedAt: new Date().toISOString(),
+    };
+    seen.set(id, rec);
+    collected++;
+    console.log(`  ${collected}. [${id}] 赞${like ?? '?'} ${duration} ${title.substring(0, 40)}`);
+    await page.waitForTimeout(1500);
+  }
+}
+
+await browser.close(); // 只断开 CDP，浏览器保持运行
+
+// 追加写入（含历史去重）
+const fresh = [...seen.values()].filter(r => !knownIds.has(r.id));
+if (fresh.length) {
+  fs.appendFileSync(jsonlPath, fresh.map(r => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+}
+console.log(`\n✅ 本轮新增 ${fresh.length} 条，历史总计 ${knownIds.size + fresh.length} 条`);
