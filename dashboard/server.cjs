@@ -50,24 +50,49 @@ async function downloadVideo(id) {
 
     if (!media.length) throw new Error('未拦截到视频流（可能需要登录/验证码）');
 
-    // 2. 签名 CDN 地址依次尝试，保留能拉到完整文件的
-    let buf = null;
+    // 2. 把每条媒体流都拉下来，用 ffprobe 判断是视频轨还是音轨
+    const { execFileSync } = await import('child_process');
+    const tmpDir = fs.mkdtempSync(path.join(DOWNLOADS, `.tmp-${id}-`));
+    const tracks = []; // { file, hasVideo, hasAudio, size }
     let lastErr = '无可用地址';
     for (const u of [...new Set(media)]) {
       try {
         const resp = await fetch(u, { headers: { 'Referer': 'https://www.douyin.com/' } });
         if (!resp.ok) { lastErr = 'HTTP ' + resp.status; continue; }
         const b = Buffer.from(await resp.arrayBuffer());
-        if (b.length > 100000) { buf = b; break; }
-        lastErr = '文件过小(' + b.length + 'B)';
+        if (b.length < 100000) { lastErr = '文件过小(' + b.length + 'B)'; continue; }
+        const file = path.join(tmpDir, `t${tracks.length}.mp4`);
+        fs.writeFileSync(file, b);
+        let hasVideo = false, hasAudio = false;
+        try {
+          const out = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', file], { encoding: 'utf-8' });
+          hasVideo = /video/.test(out);
+          hasAudio = /audio/.test(out);
+        } catch { continue; }
+        tracks.push({ file, hasVideo, hasAudio, size: b.length });
+        lastErr = '全部为单轨';
+        // 音视频双轨齐了就停
+        if (tracks.some(t => t.hasVideo) && tracks.some(t => t.hasAudio)) break;
       } catch (e) { lastErr = String(e.message || e); }
     }
-    if (!buf) throw new Error(lastErr);
-    fs.writeFileSync(path.join(DOWNLOADS, `${id}.mp4`), buf);
+    if (!tracks.length) { fs.rmSync(tmpDir, { recursive: true, force: true }); throw new Error(lastErr); }
+
+    // 3. 合成：有双轨文件直接用；否则 video轨+audio轨 ffmpeg 合并
+    const finalPath = path.join(DOWNLOADS, `${id}.mp4`);
+    const both = tracks.find(t => t.hasVideo && t.hasAudio);
+    if (both) {
+      fs.copyFileSync(both.file, finalPath);
+    } else {
+      const v = tracks.find(t => t.hasVideo);
+      const a = tracks.find(t => t.hasAudio);
+      if (!v) { fs.rmSync(tmpDir, { recursive: true, force: true }); throw new Error('只拦截到音轨，无视频画面'); }
+      execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', v.file, ...(a ? ['-i', a.file] : []), '-c', 'copy', ...(a ? [] : '-an'.split(' ')), finalPath]);
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
     job.status = 'done';
     job.file = `${id}.mp4`;
-    job.size = buf.length;
-    console.log(`[download] ${id} 完成 ${(buf.length / 1048576).toFixed(1)}MB`);
+    job.size = fs.statSync(finalPath).size;
+    console.log(`[download] ${id} 完成 ${(job.size / 1048576).toFixed(1)}MB（轨数: ${tracks.length}）`);
   } catch (e) {
     job.status = 'error';
     job.error = String(e.message || e).substring(0, 200);
