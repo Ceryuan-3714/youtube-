@@ -36,19 +36,29 @@ function parseCount(s) {
 
 const browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 120000 });
 const ctx = browser.contexts()[0];
-const page = ctx.pages()[0] || await ctx.newPage();
+let page = ctx.pages()[0] || await ctx.newPage();
 
 async function loadSearch(kw) {
   const params = new URLSearchParams({ type: 'general' });
   if (kw.publish_time) params.set('publish_time', String(kw.publish_time));
   if (kw.order != null) params.set('order', String(kw.order));
-  await page.goto('https://www.douyin.com/search/' + encodeURIComponent(kw.term) + '?' + params,
-    { waitUntil: 'domcontentloaded', timeout: 30000 });
-  // 轮询等待结果渲染（虚拟列表水合）
-  for (let i = 0; i < 12; i++) {
-    await page.waitForTimeout(2500);
-    const len = await page.evaluate(() => document.body.innerText.length);
-    if (len > 800) return true;
+  const url = 'https://www.douyin.com/search/' + encodeURIComponent(kw.term) + '?' + params;
+
+  // 最多尝试 3 次（换新标签页 + 指数退避），对抗软风控导致的渲染失败
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    if (attempt > 1) {
+      console.log(`  ↻ 第 ${attempt} 次重试（新标签页，退避 ${attempt * 8}s）`);
+      await page.waitForTimeout(attempt * 8000);
+      try { await page.close(); } catch {}
+      page = await ctx.newPage();
+    }
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    // 轮询等待结果渲染（虚拟列表水合）
+    for (let i = 0; i < 12; i++) {
+      await page.waitForTimeout(2500);
+      const len = await page.evaluate(() => document.body.innerText.length);
+      if (len > 800) return true;
+    }
   }
   return false;
 }
