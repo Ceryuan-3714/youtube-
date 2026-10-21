@@ -34,8 +34,8 @@ function parseCount(s) {
   return n ? parseInt(n, 10) : null;
 }
 
-const browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 120000 });
-const ctx = browser.contexts()[0];
+let browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 120000 });
+let ctx = browser.contexts()[0];
 let page = ctx.pages()[0] || await ctx.newPage();
 
 async function loadSearch(kw) {
@@ -48,9 +48,10 @@ async function loadSearch(kw) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     if (attempt > 1) {
       console.log(`  ↻ 第 ${attempt} 次重试（新标签页，退避 ${attempt * 8}s）`);
-      await page.waitForTimeout(attempt * 8000);
-      try { await page.close(); } catch {}
-      page = await ctx.newPage();
+      await page.waitForTimeout(attempt * 8000).catch(() => {});
+      const old = page;
+      page = await ctx.newPage();          // 先开新页
+      try { await old.close(); } catch {}  // 再关旧页，避免上下文抖动
     }
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
     // 轮询等待结果渲染（虚拟列表水合）
@@ -84,9 +85,25 @@ function parsePublishDate(text) {
 
 let collected = 0;
 
+// 连接/页面自愈：崩了就重连 CDP + 新页面，继续下一个词
+async function ensurePage() {
+  try {
+    if (page && !page.isClosed()) {
+      await page.evaluate(() => 1); // 探活
+      return;
+    }
+  } catch {}
+  try { await browser.close(); } catch {}
+  browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 120000 });
+  ctx = browser.contexts()[0];
+  page = ctx.pages()[0] || await ctx.newPage();
+}
+
 for (const kw of kwList) {
   console.log('▶ 搜索:', kw.term, kw.publish_time ? `(发布:${kw.publish_time}天内)` : '', kw.order == 1 ? '(最新发布)' : '');
-  if (!(await loadSearch(kw))) { console.log('  ⚠️ 结果未渲染，跳过'); continue; }
+  try {
+    await ensurePage();
+    if (!(await loadSearch(kw))) { console.log('  ⚠️ 结果未渲染，跳过'); continue; }
   for (let i = 0; i < TOP_N; i++) {
     // 卡片去重 + 打标记（页面内完成）
     const cardTexts = await page.evaluate(() => {
@@ -137,10 +154,14 @@ for (const kw of kwList) {
     collected++;
     console.log(`  ${collected}. [${id}] 赞${like ?? '?'} ${duration} ${title.substring(0, 40)}`);
     await page.waitForTimeout(1500);
+    }
+  } catch (e) {
+    console.log(`  ⚠️ 该词采集出错(${String(e.message || e).substring(0, 60)})，自愈后继续下一个词`);
+    try { await ensurePage(); } catch {}
   }
 }
 
-await browser.close(); // 只断开 CDP，浏览器保持运行
+try { await browser.close(); } catch {} // 只断开 CDP，浏览器保持运行
 
 // 追加写入（含历史去重）
 const fresh = [...seen.values()].filter(r => !knownIds.has(r.id));
