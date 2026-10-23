@@ -11,8 +11,23 @@ const DATA = path.join(DIR, 'data');
 fs.mkdirSync(DATA, { recursive: true });
 
 const config = JSON.parse(fs.readFileSync(path.join(DIR, 'config.json'), 'utf-8'));
+// 用法：
+//   node collect.mjs                → 跑 config.json 全部关键词
+//   node collect.mjs 关键词         → 只跑指定词
+//   node collect.mjs --pending      → 只补采 data/pending_keywords.json 里的失败词（带原筛选配置）
+const DATA_DIR = path.join(DIR, 'data');
+let keywords;
+if (process.argv[2] === '--pending') {
+  let pending = [];
+  try { pending = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'pending_keywords.json'), 'utf-8')); } catch {}
+  const today = new Date().toISOString().slice(0, 10);
+  keywords = pending.filter(p => p.date === today).map(p => p.config ?? { term: p.term });
+  console.log(`⏳ 补采模式：今日待补 ${keywords.length} 个词:`, keywords.map(k => k.term).join(', ') || '(无)');
+  if (!keywords.length) process.exit(0);
+} else {
+  keywords = process.argv[2] ? [process.argv[2]] : config.keywords;
+}
 // 关键词支持字符串或对象 { term, publish_time(1/7/182), order(0综合/1最新) }
-const keywords = process.argv[2] ? [process.argv[2]] : config.keywords;
 const kwList = keywords.map(k => (typeof k === 'string' ? { term: k } : k));
 const TOP_N = config.topN ?? 20;
 
@@ -99,65 +114,93 @@ async function ensurePage() {
   page = ctx.pages()[0] || await ctx.newPage();
 }
 
+// ---- 失败词滚动补采：成功的词从 pending 清单移除，失败的记入 ----
+const pendingPath = path.join(DATA, 'pending_keywords.json');
+const today = new Date().toISOString().slice(0, 10);
+let pending = [];
+try { pending = JSON.parse(fs.readFileSync(pendingPath, 'utf-8')); } catch {}
+pending = pending.filter(p => p.date === today); // 只保留今天的
+
+function savePending() {
+  fs.writeFileSync(pendingPath, JSON.stringify(pending, null, 2));
+}
+
 for (const kw of kwList) {
   console.log('▶ 搜索:', kw.term, kw.publish_time ? `(发布:${kw.publish_time}天内)` : '', kw.order == 1 ? '(最新发布)' : '');
+  let ok = false;
   try {
     await ensurePage();
-    if (!(await loadSearch(kw))) { console.log('  ⚠️ 结果未渲染，跳过'); continue; }
-  for (let i = 0; i < TOP_N; i++) {
-    // 卡片去重 + 打标记（页面内完成）
-    const cardTexts = await page.evaluate(() => {
-      const all = Array.from(document.querySelectorAll('div')).filter(e => {
-        const t = e.innerText || '';
-        return /^0?\d{1,2}:\d{2}\n[\d.]+万?\n/.test(t) && t.length > 30 && t.length < 1500;
-      });
-      const map = {};
-      for (const e of all) {
-        const key = e.innerText.split('\n').slice(2).join(' ').substring(0, 40);
-        if (!map[key] || map[key].innerText.length > e.innerText.length) map[key] = e;
-      }
-      const list = Object.values(map);
-      list.forEach((e, idx) => e.setAttribute('data-collector-idx', String(idx)));
-      return list.map(e => e.innerText);
-    });
-
-    if (i >= cardTexts.length) break; // 没有更多卡片
-
-    const lines = cardTexts[i].split('\n').map(s => s.trim()).filter(Boolean);
-    const duration = lines[0] || '';
-    const like = parseCount(lines[1] || '');
-    const title = lines.slice(2).join(' ').split('#')[0].trim().substring(0, 120) || lines.slice(2).join(' ').substring(0, 120);
-    const publishedAt = parsePublishDate(cardTexts[i]);
-
-    // 点击该卡片取 modal_id
-    try {
-      await page.click(`[data-collector-idx="${i}"]`, { force: true, timeout: 5000 });
-      await page.waitForTimeout(3000);
-    } catch { continue; }
-
-    const m = page.url().match(/modal_id=(\d+)/);
-    if (!m) continue;
-    const id = m[1];
-    if (seen.has(id)) continue;
-
-    const rec = {
-      id,
-      keyword: kw.term,
-      title,
-      duration,
-      like,
-      publishedAt,
-      url: 'https://www.douyin.com/video/' + id,
-      collectedAt: new Date().toISOString(),
-    };
-    seen.set(id, rec);
-    collected++;
-    console.log(`  ${collected}. [${id}] 赞${like ?? '?'} ${duration} ${title.substring(0, 40)}`);
-    await page.waitForTimeout(1500);
-    }
+    ok = await loadSearch(kw);
+    if (!ok) console.log('  ⚠️ 结果未渲染，跳过');
   } catch (e) {
     console.log(`  ⚠️ 该词采集出错(${String(e.message || e).substring(0, 60)})，自愈后继续下一个词`);
     try { await ensurePage(); } catch {}
+  }
+
+  if (!ok) {
+    // 记入今日待补采清单
+    if (!pending.some(p => p.term === kw.term)) pending.push({ term: kw.term, date: today, config: kw });
+    savePending();
+    continue;
+  }
+  pending = pending.filter(p => p.term !== kw.term); // 成功则移出待补采
+  savePending();
+
+  for (let i = 0; i < TOP_N; i++) {
+    try {
+      // 卡片去重 + 打标记（页面内完成）
+      const cardTexts = await page.evaluate(() => {
+        const all = Array.from(document.querySelectorAll('div')).filter(e => {
+          const t = e.innerText || '';
+          return /^0?\d{1,2}:\d{2}\n[\d.]+万?\n/.test(t) && t.length > 30 && t.length < 1500;
+        });
+        const map = {};
+        for (const e of all) {
+          const key = e.innerText.split('\n').slice(2).join(' ').substring(0, 40);
+          if (!map[key] || map[key].innerText.length > e.innerText.length) map[key] = e;
+        }
+        const list = Object.values(map);
+        list.forEach((e, idx) => e.setAttribute('data-collector-idx', String(idx)));
+        return list.map(e => e.innerText);
+      });
+
+      if (i >= cardTexts.length) break; // 没有更多卡片
+
+      const lines = cardTexts[i].split('\n').map(s => s.trim()).filter(Boolean);
+      const duration = lines[0] || '';
+      const like = parseCount(lines[1] || '');
+      const title = lines.slice(2).join(' ').split('#')[0].trim().substring(0, 120) || lines.slice(2).join(' ').substring(0, 120);
+      const publishedAt = parsePublishDate(cardTexts[i]);
+
+      // 点击该卡片取 modal_id
+      try {
+        await page.click(`[data-collector-idx="${i}"]`, { force: true, timeout: 5000 });
+        await page.waitForTimeout(3000);
+      } catch { continue; }
+
+      const m = page.url().match(/modal_id=(\d+)/);
+      if (!m) continue;
+      const id = m[1];
+      if (seen.has(id)) continue;
+
+      const rec = {
+        id,
+        keyword: kw.term,
+        title,
+        duration,
+        like,
+        publishedAt,
+        url: 'https://www.douyin.com/video/' + id,
+        collectedAt: new Date().toISOString(),
+      };
+      seen.set(id, rec);
+      collected++;
+      console.log(`  ${collected}. [${id}] 赞${like ?? '?'} ${duration} ${title.substring(0, 40)}`);
+      await page.waitForTimeout(1500);
+    } catch (e) {
+      console.log(`  ⚠️ 卡片${i}处理出错，跳过: ${String(e.message || e).substring(0, 50)}`);
+      try { await ensurePage(); } catch {}
+    }
   }
 }
 
