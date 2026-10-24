@@ -183,6 +183,12 @@ for (const kw of kwList) {
       const id = m[1];
       if (seen.has(id)) continue;
 
+      // maxAgeDays：按解析出的发布日期过滤旧内容
+      if (kw.maxAgeDays && publishedAt) {
+        const ageDays = (Date.now() - new Date(publishedAt)) / 864e5;
+        if (ageDays > kw.maxAgeDays) continue;
+      }
+
       const rec = {
         id,
         keyword: kw.term,
