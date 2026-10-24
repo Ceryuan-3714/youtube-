@@ -1,7 +1,16 @@
 [
   {
+    "term": "AI视频生成",
+    "date": "2026-10-24",
+    "config": {
+      "term": "AI视频生成",
+      "publish_time": 1,
+      "order": 1
+    }
+  },
+  {
     "term": "AI影视创作",
-    "date": "2026-10-23",
+    "date": "2026-10-24",
     "config": {
       "term": "AI影视创作",
       "publish_time": 1,
