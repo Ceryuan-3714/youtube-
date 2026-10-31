@@ -53,13 +53,28 @@ let browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 
 let ctx = browser.contexts()[0];
 let page = ctx.pages()[0] || await ctx.newPage();
 
+// 登录墙/验证码特征
+const LOGIN_WALL = /扫码登录|登录后即可搜索|验证码登录|点击验证/;
+const CAPTCHA = /验证码|拖动滑块|安全验证/;
+
+async function checkLoginWall() {
+  try {
+    return await page.evaluate(() => {
+      const t = document.body.innerText || '';
+      if (/扫码登录|登录后即可搜索/.test(t)) return 'LOGIN';
+      if (/验证码|拖动滑块|安全验证/.test(t) && t.length < 600) return 'CAPTCHA';
+      return null;
+    });
+  } catch { return null; }
+}
+
+// 返回: true=渲染成功 false=渲染失败 'NEED_LOGIN'=要登录(立即停) 'CAPTCHA'=要过验证(立即停)
 async function loadSearch(kw) {
   const params = new URLSearchParams({ type: 'general' });
   if (kw.publish_time) params.set('publish_time', String(kw.publish_time));
   if (kw.order != null) params.set('order', String(kw.order));
   const url = 'https://www.douyin.com/search/' + encodeURIComponent(kw.term) + '?' + params;
 
-  // 最多尝试 3 次（换新标签页 + 指数退避），对抗软风控导致的渲染失败
   for (let attempt = 1; attempt <= 3; attempt++) {
     if (attempt > 1) {
       console.log(`  ↻ 第 ${attempt} 次重试（新标签页，退避 ${attempt * 8}s）`);
@@ -69,9 +84,11 @@ async function loadSearch(kw) {
       try { await old.close(); } catch {}  // 再关旧页，避免上下文抖动
     }
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    // 轮询等待结果渲染（虚拟列表水合）
+    // 轮询等待结果渲染；每次都先看是否登录墙/验证码
     for (let i = 0; i < 12; i++) {
       await page.waitForTimeout(2500);
+      const wall = await checkLoginWall();
+      if (wall) return wall;                    // 🛑 立即返回，不再刷新
       const len = await page.evaluate(() => document.body.innerText.length);
       if (len > 800) return true;
     }
@@ -131,6 +148,19 @@ for (const kw of kwList) {
   try {
     await ensurePage();
     ok = await loadSearch(kw);
+    // 🛑 登录墙/验证码：立即停止全部采集，把剩余词全部记入待补采
+    if (ok === 'NEED_LOGIN' || ok === 'CAPTCHA') {
+      const rest = kwList.slice(kwList.indexOf(kw)).map(k => k);
+      for (const k of rest) {
+        if (!pending.some(p => p.term === k.term)) pending.push({ term: k.term, date: today, config: k });
+      }
+      savePending();
+      try { await browser.close(); } catch {}
+      console.log(`\n🛑 ${ok === 'NEED_LOGIN' ? '需要扫码登录' : '出现验证码'}，已立即停止采集。`);
+      console.log(`未完成的词已记入待补采清单: ${rest.map(k => k.term).join(', ')}`);
+      console.log('👉 请在浏览器窗口完成登录/验证后告诉我，或明天自动补采。');
+      process.exit(2);
+    }
     if (!ok) console.log('  ⚠️ 结果未渲染，跳过');
   } catch (e) {
     console.log(`  ⚠️ 该词采集出错(${String(e.message || e).substring(0, 60)})，自愈后继续下一个词`);
