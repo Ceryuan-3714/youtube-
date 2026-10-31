@@ -1,59 +1,9 @@
 [
   {
-    "term": "AI视频生成",
-    "date": "2026-10-31",
-    "config": {
-      "term": "AI视频生成",
-      "order": 1,
-      "maxAgeDays": 1
-    }
-  },
-  {
-    "term": "AI影视创作",
-    "date": "2026-10-31",
-    "config": {
-      "term": "AI影视创作",
-      "order": 1,
-      "maxAgeDays": 1
-    }
-  },
-  {
-    "term": "AI短片",
-    "date": "2026-10-31",
-    "config": {
-      "term": "AI短片",
-      "maxAgeDays": 7
-    }
-  },
-  {
-    "term": "AI漫剧",
-    "date": "2026-10-31",
-    "config": {
-      "term": "AI漫剧",
-      "maxAgeDays": 7
-    }
-  },
-  {
-    "term": "即梦AI",
-    "date": "2026-10-31",
-    "config": {
-      "term": "即梦AI",
-      "maxAgeDays": 7
-    }
-  },
-  {
     "term": "可灵AI",
     "date": "2026-10-31",
     "config": {
       "term": "可灵AI",
-      "maxAgeDays": 7
-    }
-  },
-  {
-    "term": "LibTV",
-    "date": "2026-10-31",
-    "config": {
-      "term": "LibTV",
       "maxAgeDays": 7
     }
   }
