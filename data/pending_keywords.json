@@ -1,10 +1,11 @@
 [
   {
-    "term": "可灵AI",
-    "date": "2026-10-31",
+    "term": "AI视频生成",
+    "date": "2026-11-02",
     "config": {
-      "term": "可灵AI",
-      "maxAgeDays": 7
+      "term": "AI视频生成",
+      "order": 1,
+      "maxAgeDays": 1
     }
   }
 ]
