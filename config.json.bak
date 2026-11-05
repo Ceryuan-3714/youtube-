@@ -1,0 +1,13 @@
+{
+  "topN": 20,
+  "keywords": [
+    { "term": "AI视频生成", "order": 1, "maxAgeDays": 1 },
+    { "term": "AI影视创作", "order": 1, "maxAgeDays": 1 },
+    { "term": "AI短片", "maxAgeDays": 7 },
+    { "term": "AI漫剧", "maxAgeDays": 7 },
+    { "term": "即梦AI", "maxAgeDays": 7 },
+    { "term": "可灵AI", "maxAgeDays": 7 },
+    { "term": "LibTV", "maxAgeDays": 7 },
+    { "term": "Marvis", "maxAgeDays": 182 }
+  ]
+}

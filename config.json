@@ -1,13 +1,25 @@
 {
-  "topN": 20,
+  "topN": 50,
   "keywords": [
-    { "term": "AI视频生成", "order": 1, "maxAgeDays": 1 },
-    { "term": "AI影视创作", "order": 1, "maxAgeDays": 1 },
-    { "term": "AI短片", "maxAgeDays": 7 },
-    { "term": "AI漫剧", "maxAgeDays": 7 },
-    { "term": "即梦AI", "maxAgeDays": 7 },
-    { "term": "可灵AI", "maxAgeDays": 7 },
-    { "term": "LibTV", "maxAgeDays": 7 },
+    { "term": "AI视频生成", "order": 1, "maxAgeDays": 7 },
+    { "term": "AI视频生成", "maxAgeDays": 30 },
+    { "term": "AI影视创作", "order": 1, "maxAgeDays": 7 },
+    { "term": "AI短片", "maxAgeDays": 30 },
+    { "term": "AI漫剧", "maxAgeDays": 30 },
+    { "term": "即梦AI", "maxAgeDays": 30 },
+    { "term": "可灵AI", "maxAgeDays": 30 },
+    { "term": "LibTV", "maxAgeDays": 30 },
+    { "term": "海螺AI", "maxAgeDays": 30 },
+    { "term": "Vidu", "maxAgeDays": 30 },
+    { "term": "Runway", "maxAgeDays": 30 },
+    { "term": "AI数字人", "maxAgeDays": 30 },
+    { "term": "AI工作流", "maxAgeDays": 30 },
+    { "term": "AI Agent", "maxAgeDays": 30 },
+    { "term": "AI编程", "maxAgeDays": 30 },
+    { "term": "AI办公", "maxAgeDays": 30 },
+    { "term": "AI设计工具", "maxAgeDays": 30 },
+    { "term": "AI电商", "maxAgeDays": 30 },
+    { "term": "AI工具推荐", "maxAgeDays": 30 },
     { "term": "Marvis", "maxAgeDays": 182 }
   ]
 }
