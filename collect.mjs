@@ -116,6 +116,8 @@ function parsePublishDate(text) {
 }
 
 let collected = 0;
+let failCount = 0;
+let successCount = 0;
 
 // 连接/页面自愈：崩了就重连 CDP + 新页面，继续下一个词
 async function ensurePage() {
@@ -142,7 +144,14 @@ function savePending() {
   fs.writeFileSync(pendingPath, JSON.stringify(pending, null, 2));
 }
 
-for (const kw of kwList) {
+for (let kwIdx = 0; kwIdx < kwList.length; kwIdx++) {
+  const kw = kwList[kwIdx];
+  // 词间随机延时 8-16 秒，降低风控触发概率
+  if (kwIdx > 0) {
+    const gap = 8000 + Math.floor(Math.random() * 8000);
+    console.log(`  ⏸ 间隔 ${(gap / 1000).toFixed(1)}s`);
+    await new Promise(r => setTimeout(r, gap));
+  }
   console.log('▶ 搜索:', kw.term, kw.publish_time ? `(发布:${kw.publish_time}天内)` : '', kw.order == 1 ? '(最新发布)' : '');
   let ok = false;
   try {
@@ -171,8 +180,17 @@ for (const kw of kwList) {
     // 记入今日待补采清单
     if (!pending.some(p => p.term === kw.term)) pending.push({ term: kw.term, date: today, config: kw });
     savePending();
+    failCount++;
+    // 熔断：失败率过高说明被风控，立即停止避免加重限制
+    if (kwIdx >= 2 && failCount / (kwIdx + 1) > 0.4) {
+      try { await browser.close(); } catch {}
+      console.log(`\n🛑 风控熔断：${failCount}/${kwIdx + 1} 个词未渲染，已停止。剩余词已记入待补采清单。`);
+      console.log('👉 建议等待 15-30 分钟后重跑（node collect.mjs --pending）。');
+      process.exit(3);
+    }
     continue;
   }
+  successCount++;
   pending = pending.filter(p => p.term !== kw.term); // 成功则移出待补采
   savePending();
 
