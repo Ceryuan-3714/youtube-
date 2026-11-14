@@ -151,6 +151,18 @@ for (let kwIdx = 0; kwIdx < kwList.length; kwIdx++) {
     const gap = 8000 + Math.floor(Math.random() * 8000);
     console.log(`  ⏸ 间隔 ${(gap / 1000).toFixed(1)}s`);
     await new Promise(r => setTimeout(r, gap));
+    // 每 5 个词重建一次页面，避免标签页长时间复用后卡死
+    if (kwIdx % 5 === 0) {
+      try {
+        const oldPage = page;
+        page = await ctx.newPage();
+        await oldPage.close();
+        console.log('  ♻️ 已重建标签页');
+      } catch (e) {
+        console.log('  ♻️ 重建标签页失败，走自愈:', String(e.message || e).substring(0, 40));
+        try { await ensurePage(); } catch {}
+      }
+    }
   }
   console.log('▶ 搜索:', kw.term, kw.publish_time ? `(发布:${kw.publish_time}天内)` : '', kw.order == 1 ? '(最新发布)' : '');
   let ok = false;
