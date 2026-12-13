@@ -65,8 +65,12 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>抖音爆款收集<span class="dot">·</span>看板</h1>
+      <h1><span id="srcName">抖音</span>爆款收集<span class="dot">·</span>看板</h1>
       <div class="sub">关键词监控 · 定时采集 · 数据持续累积中</div>
+      <div style="margin-top:10px">
+        <button class="dl-btn" id="srcDouyin" onclick="switchSource('douyin')" style="padding:5px 14px">抖音</button>
+        <button class="dl-btn" id="srcYoutube" onclick="switchSource('youtube')" style="padding:5px 14px">YouTube</button>
+      </div>
     </div>
     <div id="updated"></div>
   </header>
@@ -74,8 +78,8 @@
   <div class="stats">
     <div class="stat"><div class="num red" id="sTotal">-</div><div class="lbl">累计收录</div></div>
     <div class="stat"><div class="num" id="sToday">-</div><div class="lbl">今日新增</div></div>
-    <div class="stat"><div class="num" id="sMaxLike">-</div><div class="lbl">最高点赞</div></div>
-    <div class="stat"><div class="num" id="sAvgLike">-</div><div class="lbl">平均点赞</div></div>
+    <div class="stat"><div class="num" id="sMaxLike">-</div><div class="lbl" id="lblMax">最高点赞</div></div>
+    <div class="stat"><div class="num" id="sAvgLike">-</div><div class="lbl" id="lblAvg">平均点赞</div></div>
     <div class="stat"><div class="num" id="sKeywords">-</div><div class="lbl">监控关键词</div></div>
   </div>
 
@@ -83,7 +87,7 @@
     <input id="q" type="search" placeholder="搜索标题…">
     <select id="kw"><option value="">全部关键词</option></select>
     <select id="sort">
-      <option value="like">按点赞排序</option>
+      <option value="like" id="optLike">按点赞排序</option>
       <option value="velo">按增速排序 🔥</option>
       <option value="time">按采集时间</option>
     </select>
@@ -101,17 +105,34 @@
 
 <script>
 let rows = [];
+let SOURCE = (location.search.includes('source=youtube')) ? 'youtube' : 'douyin';
+
+function switchSource(src) {
+  SOURCE = src;
+  const u = new URL(location.href);
+  if (src === 'youtube') u.searchParams.set('source', 'youtube'); else u.searchParams.delete('source');
+  history.replaceState(null, '', u);
+  load();
+}
 const fmt = n => n == null ? '-' : (n >= 10000 ? (n/10000).toFixed(1) + '万' : n.toLocaleString());
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 async function load() {
-  rows = await (await fetch('/api/videos')).json();
+  rows = await (await fetch('/api/videos?source=' + SOURCE)).json();
   const t = new Date();
   document.getElementById('updated').textContent = '更新于 ' + t.toLocaleTimeString('zh-CN');
 
   // 统计
   const today = rows.filter(r => r.collectedAt && r.collectedAt.startsWith(t.toISOString().slice(0,10))).length;
-  const likes = rows.map(r => r.like ?? 0);
+  const isYT = SOURCE === 'youtube';
+  const likes = rows.map(r => isYT ? (r.views ?? 0) : (r.like ?? 0));
+  // 动态标签
+  document.getElementById('srcName').textContent = isYT ? 'YouTube' : '抖音';
+  document.getElementById('lblMax').textContent = isYT ? '最高播放' : '最高点赞';
+  document.getElementById('lblAvg').textContent = isYT ? '平均播放' : '平均点赞';
+  document.getElementById('optLike').textContent = isYT ? '按播放量排序' : '按点赞排序';
+  document.getElementById('srcDouyin').classList.toggle('done', !isYT);
+  document.getElementById('srcYoutube').classList.toggle('done', isYT);
   document.getElementById('sTotal').textContent = rows.length;
   document.getElementById('sToday').textContent = today;
   document.getElementById('sMaxLike').textContent = fmt(Math.max(0, ...likes));
@@ -127,6 +148,7 @@ async function load() {
 }
 
 function render() {
+  const isYT = SOURCE === 'youtube';
   const q = document.getElementById('q').value.trim().toLowerCase();
   const kw = document.getElementById('kw').value;
   const sort = document.getElementById('sort').value;
@@ -141,21 +163,22 @@ function render() {
     <tr>
       <td class="rank ${i<3?'top':''}">${i+1}</td>
       <td class="title">${esc(r.title)}</td>
-      <td class="like">${fmt(r.like)}</td>
+      <td class="like">${fmt(isYT ? r.views : r.like)}</td>
       <td class="dur">${velocity(r) ? velocity(r)+'/天' : '-'}</td>
       <td class="dur">${esc(r.duration||'-')}</td>
       <td class="time">${esc(r.publishedAt||'-')}</td>
-      <td><span class="kw">${esc(r.keyword||'')}</span></td>
+      <td><span class="kw">${esc(isYT ? (r.channel||'') : (r.keyword||''))}</span></td>
       <td class="time">${(r.collectedAt||'').replace('T',' ').slice(0,16)}</td>
       <td><a href="${esc(r.url)}" target="_blank">打开 ↗</a></td>
-      <td>${dlCell(r)}</td>
+      ${isYT ? '' : `<td>${dlCell(r)}</td>`}
     </tr>`).join('') : '<tr><td colspan="8" class="empty">暂无匹配数据，先跑一次 ./run-daily.sh 采集</td></tr>';
 }
 
 function velocity(r) {
-  if (!r.like || !r.publishedAt) return 0;
+  const base = SOURCE === 'youtube' ? r.views : r.like;
+  if (!base || !r.publishedAt) return 0;
   const days = Math.max((Date.now() - new Date(r.publishedAt)) / 864e5, 0.5);
-  return Math.round(r.like / days);
+  return Math.round(base / days);
 }
 
 function dlCell(r) {
@@ -190,7 +213,7 @@ document.getElementById('q').addEventListener('input', render);
 document.getElementById('kw').addEventListener('change', render);
 document.getElementById('sort').addEventListener('change', render);
 
-load();
+switchSource(SOURCE);
 setInterval(load, 60000); // 每分钟自动刷新
 </script>
 </body>

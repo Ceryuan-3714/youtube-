@@ -1,0 +1,14 @@
+{
+  "topN": 30,
+  "keywords": [
+    { "term": "ghost", "order": "date", "maxAgeDays": 30 },
+    { "term": "ghost caught on camera", "order": "date", "maxAgeDays": 30 },
+    { "term": "real ghost", "order": "date", "maxAgeDays": 30 },
+    { "term": "ghost sightings", "order": "date", "maxAgeDays": 30 },
+    { "term": "ghost horror", "order": "date", "maxAgeDays": 30 },
+    { "term": "ghost story", "order": "date", "maxAgeDays": 30 },
+    { "term": "paranormal ghost", "order": "date", "maxAgeDays": 30 },
+    { "term": "ghost prank", "order": "date", "maxAgeDays": 30 },
+    { "term": "ghost shorts", "order": "date", "maxAgeDays": 30 }
+  ]
+}

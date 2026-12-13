@@ -5,7 +5,11 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const DATA = path.join(ROOT, 'data', 'videos.jsonl');
+const DATA_SOURCES = {
+  douyin: path.join(ROOT, 'data', 'videos.jsonl'),
+  youtube: path.join(ROOT, 'data', 'youtube.jsonl'),
+};
+const DATA = DATA_SOURCES.douyin; // 兼容旧代码路径
 const DOWNLOADS = path.join(ROOT, 'downloads');
 const PORT = 4366;
 fs.mkdirSync(DOWNLOADS, { recursive: true });
@@ -14,12 +18,18 @@ fs.mkdirSync(DOWNLOADS, { recursive: true });
 // jobs: id -> { status: downloading|done|error, file, size, error }
 const jobs = new Map();
 
-function loadData() {
-  if (!fs.existsSync(DATA)) return [];
-  return fs.readFileSync(DATA, 'utf-8').split('\n').filter(Boolean)
+function loadData(source) {
+  const file = DATA_SOURCES[source] || DATA_SOURCES.douyin;
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf-8').split('\n').filter(Boolean)
     .map(l => { try { return JSON.parse(l); } catch { return null; } })
-    .filter(Boolean)
-    .sort((a, b) => (b.like ?? 0) - (a.like ?? 0));
+    .filter(Boolean);
+}
+
+// 按指标排序（抖音=like，YouTube=views）
+function sortByMetric(rows, source) {
+  const key = source === 'youtube' ? 'views' : 'like';
+  return rows.sort((a, b) => (b[key] ?? 0) - (a[key] ?? 0));
 }
 
 async function downloadVideo(id) {
@@ -106,8 +116,12 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
 
   if (url.pathname === '/api/videos') {
+    const source = url.searchParams.get('source') === 'youtube' ? 'youtube' : 'douyin';
+    let rows = loadData(source);
+    rows = sortByMetric(rows, source);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify(loadData().map(r => ({ ...r, dl: jobs.get(r.id) || null }))));
+    // YouTube 无下载功能
+    res.end(JSON.stringify(source === 'youtube' ? rows : rows.map(r => ({ ...r, dl: jobs.get(r.id) || null }))));
     return;
   }
 
