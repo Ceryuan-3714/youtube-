@@ -1,7 +1,14 @@
+# ===== 数据文件：一律不进仓库 =====
+data/
+*.jsonl
+*.csv
+*.log
+*.err
+run-start.txt
+
+# ===== 运行时产物 =====
 chrome-user-data/
 downloads/
 node_modules/
-data/collect.log
-data/launchd.err
-*.log
 .DS_Store
+config.json.bak
