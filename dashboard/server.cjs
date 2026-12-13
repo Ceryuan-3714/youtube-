@@ -8,6 +8,7 @@ const ROOT = path.join(__dirname, '..');
 const DATA_SOURCES = {
   douyin: path.join(ROOT, 'data', 'videos.jsonl'),
   youtube: path.join(ROOT, 'data', 'youtube.jsonl'),
+  shorts: path.join(ROOT, 'data', 'ghost-shorts.jsonl'),
 };
 const DATA = DATA_SOURCES.douyin; // 兼容旧代码路径
 const DOWNLOADS = path.join(ROOT, 'downloads');
@@ -28,7 +29,7 @@ function loadData(source) {
 
 // 按指标排序（抖音=like，YouTube=views）
 function sortByMetric(rows, source) {
-  const key = source === 'youtube' ? 'views' : 'like';
+  const key = (source === 'youtube' || source === 'shorts') ? 'views' : 'like';
   return rows.sort((a, b) => (b[key] ?? 0) - (a[key] ?? 0));
 }
 
@@ -116,12 +117,13 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
 
   if (url.pathname === '/api/videos') {
-    const source = url.searchParams.get('source') === 'youtube' ? 'youtube' : 'douyin';
+    const srcParam = url.searchParams.get('source');
+    const source = DATA_SOURCES[srcParam] ? srcParam : 'douyin';
     let rows = loadData(source);
     rows = sortByMetric(rows, source);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     // YouTube 无下载功能
-    res.end(JSON.stringify(source === 'youtube' ? rows : rows.map(r => ({ ...r, dl: jobs.get(r.id) || null }))));
+    res.end(JSON.stringify(source === 'douyin' ? rows.map(r => ({ ...r, dl: jobs.get(r.id) || null })) : rows));
     return;
   }
 
@@ -176,6 +178,13 @@ const server = http.createServer((req, res) => {
   res.writeHead(404); res.end('not found');
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`✅ 看板已启动: http://127.0.0.1:${PORT}`);
+const HOST = process.env.HOST || '0.0.0.0';
+server.listen(PORT, HOST, () => {
+  console.log(`✅ 看板已启动: http://127.0.0.1:${PORT}  (监听 ${HOST})`);
+  if (HOST === '0.0.0.0') {
+    const os = require('os');
+    const ips = Object.values(os.networkInterfaces()).flat()
+      .filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address);
+    ips.forEach(ip => console.log(`   局域网访问: http://${ip}:${PORT}`));
+  }
 });

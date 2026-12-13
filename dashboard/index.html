@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>抖音爆款收集看板 · libTV</title>
+<title>视频爆款收集看板</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
   body { font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:#0f1115; color:#e8eaf0; min-height:100vh; }
@@ -70,6 +70,7 @@
       <div style="margin-top:10px">
         <button class="dl-btn" id="srcDouyin" onclick="switchSource('douyin')" style="padding:5px 14px">抖音</button>
         <button class="dl-btn" id="srcYoutube" onclick="switchSource('youtube')" style="padding:5px 14px">YouTube</button>
+        <button class="dl-btn" id="srcShorts" onclick="switchSource('shorts')" style="padding:5px 14px">Ghost Shorts</button>
       </div>
     </div>
     <div id="updated"></div>
@@ -105,12 +106,13 @@
 
 <script>
 let rows = [];
-let SOURCE = (location.search.includes('source=youtube')) ? 'youtube' : 'douyin';
+const _src = new URLSearchParams(location.search).get('source');
+let SOURCE = ['youtube','shorts'].includes(_src) ? _src : 'douyin';
 
 function switchSource(src) {
   SOURCE = src;
   const u = new URL(location.href);
-  if (src === 'youtube') u.searchParams.set('source', 'youtube'); else u.searchParams.delete('source');
+  if (src === 'douyin') u.searchParams.delete('source'); else u.searchParams.set('source', src);
   history.replaceState(null, '', u);
   load();
 }
@@ -124,15 +126,16 @@ async function load() {
 
   // 统计
   const today = rows.filter(r => r.collectedAt && r.collectedAt.startsWith(t.toISOString().slice(0,10))).length;
-  const isYT = SOURCE === 'youtube';
+  const isYT = (SOURCE === 'youtube' || SOURCE === 'shorts');
   const likes = rows.map(r => isYT ? (r.views ?? 0) : (r.like ?? 0));
   // 动态标签
-  document.getElementById('srcName').textContent = isYT ? 'YouTube' : '抖音';
+  document.getElementById('srcName').textContent = SOURCE === 'shorts' ? 'Ghost Shorts · ' : (SOURCE === 'youtube' ? 'YouTube' : '抖音');
   document.getElementById('lblMax').textContent = isYT ? '最高播放' : '最高点赞';
   document.getElementById('lblAvg').textContent = isYT ? '平均播放' : '平均点赞';
   document.getElementById('optLike').textContent = isYT ? '按播放量排序' : '按点赞排序';
-  document.getElementById('srcDouyin').classList.toggle('done', !isYT);
-  document.getElementById('srcYoutube').classList.toggle('done', isYT);
+  document.getElementById('srcDouyin').classList.toggle('done', SOURCE === 'douyin');
+  document.getElementById('srcYoutube').classList.toggle('done', SOURCE === 'youtube');
+  document.getElementById('srcShorts').classList.toggle('done', SOURCE === 'shorts');
   document.getElementById('sTotal').textContent = rows.length;
   document.getElementById('sToday').textContent = today;
   document.getElementById('sMaxLike').textContent = fmt(Math.max(0, ...likes));
@@ -148,7 +151,7 @@ async function load() {
 }
 
 function render() {
-  const isYT = SOURCE === 'youtube';
+  const isYT = (SOURCE === 'youtube' || SOURCE === 'shorts');
   const q = document.getElementById('q').value.trim().toLowerCase();
   const kw = document.getElementById('kw').value;
   const sort = document.getElementById('sort').value;
@@ -175,7 +178,7 @@ function render() {
 }
 
 function velocity(r) {
-  const base = SOURCE === 'youtube' ? r.views : r.like;
+  const base = (SOURCE === 'youtube' || SOURCE === 'shorts') ? r.views : r.like;
   if (!base || !r.publishedAt) return 0;
   const days = Math.max((Date.now() - new Date(r.publishedAt)) / 864e5, 0.5);
   return Math.round(base / days);

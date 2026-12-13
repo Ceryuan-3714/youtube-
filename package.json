@@ -1,0 +1,23 @@
+{
+  "name": "video-trend-collector",
+  "version": "1.0.0",
+  "private": true,
+  "description": "YouTube / 抖音 爆款视频采集与看板",
+  "type": "module",
+  "scripts": {
+    "install:browser": "playwright install chromium",
+    "start": "node start-browser.cjs",
+    "collect": "node collect-youtube.mjs",
+    "collect:douyin": "node collect.mjs",
+    "short:find": "node find-ghost-shorts.mjs",
+    "export": "node export-youtube-csv.mjs",
+    "dashboard": "node dashboard/server.cjs",
+    "daily": "bash run-youtube.sh"
+  },
+  "dependencies": {
+    "playwright": "^1.64.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
